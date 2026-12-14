@@ -1,0 +1,114 @@
+package com.rvz.assignmentservice.rules;
+
+import com.rvz.assignmentservice.rules.AssignmentEligibilityFacts;
+import com.rvz.assignmentservice.rules.ReassignmentTimeoutFacts;
+import com.rvz.assignmentservice.rules.AssignmentStatusFacts;
+
+/*
+ * ===========================================================================
+ * AUTO-ASSIGNMENT ELIGIBILITY RULES
+ * Mirrors AssignmentServiceImpl#triggerAssignment's on-leave exclusion
+ * exactly: a candidate who is on leave is not eligible for auto-assignment.
+ * Everyone else stays eligible (the field defaults to true), matching the
+ * pre-Drools behavior of "active AND not on leave".
+ * ===========================================================================
+ */
+
+rule "Exclude on-leave personnel from auto-assignment"
+    when
+        $f : AssignmentEligibilityFacts(onLeave == true)
+    then
+        $f.setEligible(false);
+        $f.setIneligibleReason("On Leave");
+end
+
+
+/*
+ * ===========================================================================
+ * REASSIGNMENT TIMEOUT RULES
+ * Mirrors AssignmentServiceImpl#checkAndReassignIfTimeout's hardcoded
+ * 30-minute acknowledgment window. The default on ReassignmentTimeoutFacts
+ * is already 30, so today every priority resolves to the same value as
+ * before Drools was introduced — these explicit rules exist so future
+ * priority-specific tuning is a one-line change here instead of a code
+ * change in the service.
+ * ===========================================================================
+ */
+
+rule "Reassignment timeout - HIGH priority"
+    when
+        $f : ReassignmentTimeoutFacts(priority == "HIGH")
+    then
+        $f.setTimeoutMinutes(30);
+end
+
+rule "Reassignment timeout - MEDIUM priority"
+    when
+        $f : ReassignmentTimeoutFacts(priority == "MEDIUM")
+    then
+        $f.setTimeoutMinutes(30);
+end
+
+rule "Reassignment timeout - LOW priority"
+    when
+        $f : ReassignmentTimeoutFacts(priority == "LOW")
+    then
+        $f.setTimeoutMinutes(30);
+end
+
+// Matches the old code's behavior of applying the same 30-minute window
+// even when priority is null/unrecognized (it never branched on priority
+// at all before).
+rule "Reassignment timeout - unrecognized or missing priority"
+    when
+        $f : ReassignmentTimeoutFacts(priority == null || (priority != "HIGH" && priority != "MEDIUM" && priority != "LOW"))
+    then
+        $f.setTimeoutMinutes(30);
+end
+
+
+/*
+ * ===========================================================================
+ * ASSIGNMENT STATUS / GATING RULES
+ * Mirrors three small hardcoded decisions in AssignmentServiceImpl exactly:
+ *   1. Initial status/ack-timestamp for a new assignment
+ *   2. Whether to push the assignee update to ticket-service
+ *   3. Whether a new capacity entry should be created
+ * ===========================================================================
+ */
+
+// Mirrors: isManual ? STATUS_OPEN : STATUS_ASSIGNED, with acknowledgedAt
+// set now only for manual assignments.
+rule "Manual assignment starts OPEN and acknowledged"
+    when
+        $f : AssignmentStatusFacts(manual == true)
+    then
+        $f.setStatus("OPEN");
+        $f.setAcknowledgedNow(true);
+end
+
+rule "Auto assignment starts ASSIGNED and unacknowledged"
+    when
+        $f : AssignmentStatusFacts(manual == false)
+    then
+        $f.setStatus("ASSIGNED");
+        $f.setAcknowledgedNow(false);
+end
+
+// Mirrors: isManual && "SERVICE".equals(ticketType)
+rule "Push assignee update to ticket-service only for manual SERVICE assignments"
+    when
+        $f : AssignmentStatusFacts(manual == true, ticketType == "SERVICE")
+    then
+        $f.setShouldUpdateTicketAssignee(true);
+end
+
+// Mirrors: !exists (capacity entry duplicate check) — shouldCreateCapacityEntry
+// defaults to true, so this rule only needs to flip it off when a match exists.
+rule "Skip capacity entry creation when one already exists"
+    when
+        $f : AssignmentStatusFacts(capacityEntryExists == true)
+    then
+        $f.setShouldCreateCapacityEntry(false);
+end
+

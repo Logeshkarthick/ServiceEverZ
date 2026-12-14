@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Use case #38 — Freeze Window Request & Approval.
+
+  Separate from the CAB process: models a freeze window creation request going through
+  review/approval before it becomes an active FreezeWindow that starts blocking conflicting
+  changes. See FreezeWindowApprovalServiceImpl, which creates the FreezeWindow row itself
+  once this process reaches "Approved" (kept in the service layer rather than a Java work
+  item handler, matching how the rest of this service already persists/notifies).
+-->
+<bpmn2:definitions
+    xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:drools="http://www.jboss.org/drools"
+    id="_freezeWindowApprovalProcessDefs"
+    targetNamespace="http://www.serviceeverz.com/change-management/freeze-window-approval-process">
+
+  <bpmn2:itemDefinition id="_freezeRequestIdItem" structureRef="java.lang.Long" />
+  <bpmn2:itemDefinition id="_decisionItem2" structureRef="java.lang.String" />
+
+  <bpmn2:process id="freezeWindowApprovalProcess" name="Freeze Window Approval Process" isExecutable="true" processType="Public">
+
+    <bpmn2:property id="freezeRequestId" itemSubjectRef="_freezeRequestIdItem" />
+    <bpmn2:property id="decision" itemSubjectRef="_decisionItem2" />
+
+    <bpmn2:startEvent id="start" name="Freeze Window Requested">
+      <bpmn2:outgoing>flow1</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:task id="taskFreezeReview" name="Freeze Manager Review" drools:taskName="FreezeManagerReview">
+      <bpmn2:incoming>flow1</bpmn2:incoming>
+      <bpmn2:outgoing>flow2</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:exclusiveGateway id="gwDecision" name="Decision?" gatewayDirection="Diverging" default="flowRejected">
+      <bpmn2:incoming>flow2</bpmn2:incoming>
+      <bpmn2:outgoing>flowApproved</bpmn2:outgoing>
+      <bpmn2:outgoing>flowRejected</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:endEvent id="endApproved" name="Approved">
+      <bpmn2:incoming>flowApproved</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:endEvent id="endRejected" name="Rejected">
+      <bpmn2:incoming>flowRejected</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="flow1" sourceRef="start" targetRef="taskFreezeReview" />
+    <bpmn2:sequenceFlow id="flow2" sourceRef="taskFreezeReview" targetRef="gwDecision" />
+
+    <bpmn2:sequenceFlow id="flowApproved" sourceRef="gwDecision" targetRef="endApproved">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.java.com/java">return "APPROVED".equals(decision);</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flowRejected" sourceRef="gwDecision" targetRef="endRejected" />
+
+  </bpmn2:process>
+</bpmn2:definitions>

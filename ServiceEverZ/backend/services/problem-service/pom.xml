@@ -1,0 +1,144 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.3.2</version>
+		<relativePath />
+	</parent>
+
+	<groupId>com.rvz.serviceeverz</groupId>
+	<artifactId>problem-service</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+
+	<properties>
+		<java.version>17</java.version>
+		<!-- Last jBPM 7.x ("classic") release on Maven Central; used embedded (no
+		     jbpm-persistence-jpa / jbpm-human-task-service) to avoid a javax/Hibernate-5
+		     stack clash with this service's own Jakarta/Hibernate 6 JPA entities. -->
+		<jbpm.version>7.74.1.Final</jbpm.version>
+	</properties>
+
+	<!-- ✅ FIXED: Correct placement -->
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.springframework.cloud</groupId>
+				<artifactId>spring-cloud-dependencies</artifactId>
+				<version>2023.0.3</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<dependencies>
+
+		<!-- Web -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+
+		<!-- JPA -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-jpa</artifactId>
+		</dependency>
+
+		<!-- Validation -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+			<!-- Eureka Client -->
+			
+		<dependency>
+			<groupId>org.springframework.cloud</groupId>
+			<artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
+		</dependency>
+
+
+		<!-- MySQL -->
+		<dependency>
+			<groupId>com.mysql</groupId>
+			<artifactId>mysql-connector-j</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
+		<!-- Feign -->
+		<dependency>
+			<groupId>org.springframework.cloud</groupId>
+			<artifactId>spring-cloud-starter-openfeign</artifactId>
+		</dependency>
+
+		<!-- Apache POI -->
+		<dependency>
+			<groupId>org.apache.poi</groupId>
+			<artifactId>poi-ooxml</artifactId>
+			<version>5.2.5</version>
+		</dependency>
+
+		<!-- Testing -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<!--  jBPM — embedded, lightweight process engine for use case #31
+		      (Problem-to-Known-Error Resolution). See workflow/WorkflowEngineService.java
+		      for why jbpm-bpmn2 + kie-internal alone (no persistence/human-task modules). -->
+		<dependency>
+			<groupId>org.jbpm</groupId>
+			<artifactId>jbpm-bpmn2</artifactId>
+			<version>${jbpm.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.kie</groupId>
+			<artifactId>kie-internal</artifactId>
+			<version>${jbpm.version}</version>
+		</dependency>
+		<!-- jBPM 7.74.1.Final still ships a javax.xml.bind (JAXB) dependency that is no
+		     longer on the JDK 17 bootclasspath by default; pull the API + runtime in
+		     explicitly so BPMN2 XML parsing works standalone. -->
+		<dependency>
+			<groupId>javax.xml.bind</groupId>
+			<artifactId>jaxb-api</artifactId>
+			<version>2.3.1</version>
+		</dependency>
+		<dependency>
+			<groupId>org.glassfish.jaxb</groupId>
+			<artifactId>jaxb-runtime</artifactId>
+			<version>2.3.6</version>
+		</dependency>
+
+		<!-- ✅ FIX: jbpm-bpmn2 7.74.1.Final transitively pulls in mvel2 2.4.x, whose
+		     AbstractParser static initializer still references the JDK-removed
+		     java.lang.Compiler class. On JDK 9+ (including our JDK 17 runtime) that
+		     throws NoClassDefFoundError -> ExceptionInInitializerError, which is what
+		     was crashing WorkflowEngineService.init() at startup. mvel2 2.5.0.Final+
+		     removed that reference, so declaring it explicitly here overrides the
+		     older transitive version (Maven's "nearest declaration wins" rule). -->
+		<dependency>
+			<groupId>org.mvel</groupId>
+			<artifactId>mvel2</artifactId>
+			<version>2.5.2.Final</version>
+		</dependency>
+
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+		</plugins>
+	</build>
+
+</project>

@@ -1,0 +1,91 @@
+package com.relevantz.ticketservice.rules;
+
+import com.relevantz.ticketservice.model.Priority;
+import com.relevantz.ticketservice.model.ApprovalLevel;
+import com.relevantz.ticketservice.rules.TicketDecisionFacts;
+
+/*
+ * ===========================================================================
+ * SLA RULES
+ * Replaces OurTicketServiceImpl#slaHours(Priority) and the duplicated
+ * inline switch in updateDraft().
+ * ===========================================================================
+ */
+
+rule "SLA hours - HIGH priority"
+    when
+        $f : TicketDecisionFacts(priority == Priority.HIGH)
+    then
+        $f.setSlaHours(8);
+end
+
+rule "SLA hours - LOW priority"
+    when
+        $f : TicketDecisionFacts(priority == Priority.LOW)
+    then
+        $f.setSlaHours(72);
+end
+
+rule "SLA hours - MEDIUM priority"
+    when
+        $f : TicketDecisionFacts(priority == Priority.MEDIUM)
+    then
+        $f.setSlaHours(24);
+end
+
+// Mirrors the old switch's "default" arm: any ticket with no (or an
+// unrecognized) priority still gets a 24h SLA instead of failing.
+rule "SLA hours - missing priority falls back to default"
+    when
+        $f : TicketDecisionFacts(priority == null)
+    then
+        $f.setSlaHours(24);
+end
+
+
+/*
+ * ===========================================================================
+ * RESOURCE APPROVAL RULES
+ * Replaces the inline "isOthers" string-matching in buildTicket() and
+ * updateDraft().
+ * ===========================================================================
+ */
+
+rule "Requires resource approval when item is 'Others'"
+    when
+        $f : TicketDecisionFacts(itemName != null,
+                                  itemName.trim().toLowerCase().contains("other"))
+    then
+        $f.setRequiresResourceApproval(true);
+end
+
+
+/*
+ * ===========================================================================
+ * APPROVAL QUEUE ROUTING RULES
+ * Replaces the level-selection logic in createQueue(): L1 and L2 are
+ * always required; RESOURCE_OWNER is added only when the resource-approval
+ * rule above has fired.
+ * ===========================================================================
+ */
+
+rule "L1 approval always required"
+    when
+        $f : TicketDecisionFacts()
+    then
+        $f.addApprovalLevel(ApprovalLevel.L1);
+end
+
+rule "L2 approval always required"
+    when
+        $f : TicketDecisionFacts()
+    then
+        $f.addApprovalLevel(ApprovalLevel.L2);
+end
+
+rule "Resource owner approval required when flagged"
+    when
+        $f : TicketDecisionFacts(requiresResourceApproval == true)
+    then
+        $f.addApprovalLevel(ApprovalLevel.RESOURCE_OWNER);
+end

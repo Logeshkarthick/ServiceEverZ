@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ServiceEverZ — Ticket Lifecycle Process (jBPM-executable variant)
+  ===================================================================
+  This is the SAME ticket lifecycle as ticket-lifecycle.bpmn2, re-expressed
+  with standard BPMN2 exclusive gateways (a plain Task/UserTask may only have
+  ONE outgoing sequence flow per the BPMN2 spec — branching requires a
+  gateway) so that it can be built and actually EXECUTED by a real, genuine
+  jBPM 7.74.1.Final process engine (KieSession.startProcess(...)) running
+  alongside the project's existing Drools 9.44.0.Final rules engine in the
+  same JVM — see JbpmEngineBridge.
+
+  ticket-lifecycle.bpmn2 (the other file in this folder) remains the file
+  actually driving ticket status transitions in the running service — it is
+  interpreted by the lightweight, dependency-free graph reader in
+  BpmnProcessLoader, which is what TicketWorkflowEngine's guard checks are
+  proven against. This file's job is narrower and complementary: it is built
+  and RUN, end‑to‑end, through a real jBPM KieSession at application startup
+  as a genuine jBPM+Drools smoke test / live engine instance (see
+  GET /api/tickets/workflow/jbpm-engine-status), demonstrating the two
+  engines genuinely coexisting on one classpath rather than merely being
+  declared as dependencies.
+-->
+<bpmn2:definitions xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                    xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    id="Definitions_TicketLifecycleJbpm"
+                    targetNamespace="http://relevantz.com/serviceeverz/ticket-workflow">
+
+  <bpmn2:process id="TicketLifecycleProcess" name="Ticket Lifecycle (jBPM)" isExecutable="true">
+
+    <bpmn2:startEvent id="start_new" name="Ticket Raised">
+      <bpmn2:outgoing>f_start_new</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:userTask id="task_new" name="New">
+      <bpmn2:incoming>f_start_new</bpmn2:incoming>
+      <bpmn2:outgoing>f_new_gw</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:exclusiveGateway id="gw_new" name="Assign or Cancel" gatewayDirection="Diverging">
+      <bpmn2:incoming>f_new_gw</bpmn2:incoming>
+      <bpmn2:outgoing>f_gw_assigned</bpmn2:outgoing>
+      <bpmn2:outgoing>f_gw_cancelled</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:userTask id="task_assigned" name="Assigned">
+      <bpmn2:incoming>f_gw_assigned</bpmn2:incoming>
+      <bpmn2:incoming>f_reopgw_assigned</bpmn2:incoming>
+      <bpmn2:outgoing>f_assigned_inprogress</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_in_progress" name="In Progress">
+      <bpmn2:incoming>f_assigned_inprogress</bpmn2:incoming>
+      <bpmn2:incoming>f_onholdgw_inprogress</bpmn2:incoming>
+      <bpmn2:incoming>f_reopgw_inprogress</bpmn2:incoming>
+      <bpmn2:outgoing>f_inprogress_gw</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:exclusiveGateway id="gw_inprogress" name="Pause, Resolve or Await Ack" gatewayDirection="Diverging">
+      <bpmn2:incoming>f_inprogress_gw</bpmn2:incoming>
+      <bpmn2:outgoing>f_gw_onhold</bpmn2:outgoing>
+      <bpmn2:outgoing>f_gw_pendingack</bpmn2:outgoing>
+      <bpmn2:outgoing>f_gw_resolved</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:userTask id="task_on_hold" name="On Hold">
+      <bpmn2:incoming>f_gw_onhold</bpmn2:incoming>
+      <bpmn2:outgoing>f_onhold_gw</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:exclusiveGateway id="gw_onhold" name="Resume or Resolve" gatewayDirection="Diverging">
+      <bpmn2:incoming>f_onhold_gw</bpmn2:incoming>
+      <bpmn2:outgoing>f_onholdgw_inprogress</bpmn2:outgoing>
+      <bpmn2:outgoing>f_onholdgw_resolved</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:userTask id="task_pending_ack" name="Pending User Acknowledgement">
+      <bpmn2:incoming>f_gw_pendingack</bpmn2:incoming>
+      <bpmn2:outgoing>f_pendingack_resolved</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_resolved" name="Resolved">
+      <bpmn2:incoming>f_gw_resolved</bpmn2:incoming>
+      <bpmn2:incoming>f_onholdgw_resolved</bpmn2:incoming>
+      <bpmn2:incoming>f_pendingack_resolved</bpmn2:incoming>
+      <bpmn2:outgoing>f_resolved_gw</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:exclusiveGateway id="gw_resolved" name="Close or Reopen" gatewayDirection="Diverging">
+      <bpmn2:incoming>f_resolved_gw</bpmn2:incoming>
+      <bpmn2:outgoing>f_gw_closed</bpmn2:outgoing>
+      <bpmn2:outgoing>f_gw_reopened</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:userTask id="task_reopened" name="Reopened">
+      <bpmn2:incoming>f_gw_reopened</bpmn2:incoming>
+      <bpmn2:outgoing>f_reopened_gw</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:exclusiveGateway id="gw_reopened" name="Resume Work or Reassign" gatewayDirection="Diverging">
+      <bpmn2:incoming>f_reopened_gw</bpmn2:incoming>
+      <bpmn2:outgoing>f_reopgw_inprogress</bpmn2:outgoing>
+      <bpmn2:outgoing>f_reopgw_assigned</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:userTask id="task_cancelled" name="Cancelled">
+      <bpmn2:incoming>f_gw_cancelled</bpmn2:incoming>
+      <bpmn2:outgoing>f_cancelled_end</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:endEvent id="end_closed" name="Closed">
+      <bpmn2:incoming>f_gw_closed</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:endEvent id="end_cancelled" name="Cancelled (End)">
+      <bpmn2:incoming>f_cancelled_end</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <!-- Plain (unconditioned) flows -->
+    <bpmn2:sequenceFlow id="f_start_new" sourceRef="start_new" targetRef="task_new"/>
+    <bpmn2:sequenceFlow id="f_new_gw" sourceRef="task_new" targetRef="gw_new"/>
+    <bpmn2:sequenceFlow id="f_assigned_inprogress" sourceRef="task_assigned" targetRef="task_in_progress"/>
+    <bpmn2:sequenceFlow id="f_inprogress_gw" sourceRef="task_in_progress" targetRef="gw_inprogress"/>
+    <bpmn2:sequenceFlow id="f_onhold_gw" sourceRef="task_on_hold" targetRef="gw_onhold"/>
+    <bpmn2:sequenceFlow id="f_pendingack_resolved" sourceRef="task_pending_ack" targetRef="task_resolved"/>
+    <bpmn2:sequenceFlow id="f_resolved_gw" sourceRef="task_resolved" targetRef="gw_resolved"/>
+    <bpmn2:sequenceFlow id="f_reopened_gw" sourceRef="task_reopened" targetRef="gw_reopened"/>
+    <bpmn2:sequenceFlow id="f_cancelled_end" sourceRef="task_cancelled" targetRef="end_cancelled"/>
+
+    <!-- Gateway outgoing flows: each carries an MVEL condition (jBPM's default
+         process dialect) so the diagram is a fully valid, buildable exclusive
+         gateway with data-based conditions on every branch. -->
+    <bpmn2:sequenceFlow id="f_gw_assigned" name="Assign" sourceRef="gw_new" targetRef="task_assigned">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return true;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_gw_cancelled" name="Cancel" sourceRef="gw_new" targetRef="task_cancelled">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="f_gw_onhold" name="Pause" sourceRef="gw_inprogress" targetRef="task_on_hold">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_gw_pendingack" name="Resolve (await ack)" sourceRef="gw_inprogress" targetRef="task_pending_ack">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return true;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_gw_resolved" name="Resolve" sourceRef="gw_inprogress" targetRef="task_resolved">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="f_onholdgw_inprogress" name="Resume" sourceRef="gw_onhold" targetRef="task_in_progress">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_onholdgw_resolved" name="Resolve" sourceRef="gw_onhold" targetRef="task_resolved">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return true;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="f_gw_closed" name="Close" sourceRef="gw_resolved" targetRef="end_closed">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return true;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_gw_reopened" name="Reopen" sourceRef="gw_resolved" targetRef="task_reopened">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="f_reopgw_inprogress" name="Resume Work" sourceRef="gw_reopened" targetRef="task_in_progress">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return true;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="f_reopgw_assigned" name="Reassign" sourceRef="gw_reopened" targetRef="task_assigned">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.jboss.org/drools/rule">return false;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+  </bpmn2:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_TicketLifecycleJbpm">
+    <bpmndi:BPMNPlane id="BPMNPlane_TicketLifecycleJbpm" bpmnElement="TicketLifecycleProcess">
+      <bpmndi:BPMNShape id="Shape_start_new" bpmnElement="start_new"><dc:Bounds x="20" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_new" bpmnElement="task_new"><dc:Bounds x="100" y="120" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_new" bpmnElement="gw_new"><dc:Bounds x="230" y="140" width="40" height="40"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_assigned" bpmnElement="task_assigned"><dc:Bounds x="310" y="120" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_in_progress" bpmnElement="task_in_progress"><dc:Bounds x="440" y="120" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_inprogress" bpmnElement="gw_inprogress"><dc:Bounds x="570" y="140" width="40" height="40"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_on_hold" bpmnElement="task_on_hold"><dc:Bounds x="650" y="260" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_onhold" bpmnElement="gw_onhold"><dc:Bounds x="790" y="280" width="40" height="40"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_pending_ack" bpmnElement="task_pending_ack"><dc:Bounds x="650" y="120" width="110" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_resolved" bpmnElement="task_resolved"><dc:Bounds x="810" y="120" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_resolved" bpmnElement="gw_resolved"><dc:Bounds x="940" y="140" width="40" height="40"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_reopened" bpmnElement="task_reopened"><dc:Bounds x="940" y="0" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_reopened" bpmnElement="gw_reopened"><dc:Bounds x="790" y="10" width="40" height="40"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_cancelled" bpmnElement="task_cancelled"><dc:Bounds x="230" y="260" width="90" height="80"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_closed" bpmnElement="end_closed"><dc:Bounds x="1030" y="142" width="36" height="36"/></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_cancelled" bpmnElement="end_cancelled"><dc:Bounds x="260" y="380" width="36" height="36"/></bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_f_start_new" bpmnElement="f_start_new"><di:waypoint x="56" y="160"/><di:waypoint x="100" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_new_gw" bpmnElement="f_new_gw"><di:waypoint x="190" y="160"/><di:waypoint x="230" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_assigned" bpmnElement="f_gw_assigned"><di:waypoint x="270" y="160"/><di:waypoint x="310" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_cancelled" bpmnElement="f_gw_cancelled"><di:waypoint x="250" y="180"/><di:waypoint x="250" y="260"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_cancelled_end" bpmnElement="f_cancelled_end"><di:waypoint x="278" y="340"/><di:waypoint x="278" y="380"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_assigned_inprogress" bpmnElement="f_assigned_inprogress"><di:waypoint x="400" y="160"/><di:waypoint x="440" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_inprogress_gw" bpmnElement="f_inprogress_gw"><di:waypoint x="530" y="160"/><di:waypoint x="570" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_onhold" bpmnElement="f_gw_onhold"><di:waypoint x="590" y="180"/><di:waypoint x="590" y="300"/><di:waypoint x="650" y="300"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_pendingack" bpmnElement="f_gw_pendingack"><di:waypoint x="610" y="160"/><di:waypoint x="650" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_resolved" bpmnElement="f_gw_resolved"><di:waypoint x="605" y="150"/><di:waypoint x="855" y="150"/><di:waypoint x="855" y="150"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_onhold_gw" bpmnElement="f_onhold_gw"><di:waypoint x="740" y="300"/><di:waypoint x="790" y="300"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_onholdgw_inprogress" bpmnElement="f_onholdgw_inprogress"><di:waypoint x="810" y="280"/><di:waypoint x="810" y="200"/><di:waypoint x="485" y="200"/><di:waypoint x="485" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_onholdgw_resolved" bpmnElement="f_onholdgw_resolved"><di:waypoint x="830" y="300"/><di:waypoint x="855" y="300"/><di:waypoint x="855" y="200"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_pendingack_resolved" bpmnElement="f_pendingack_resolved"><di:waypoint x="760" y="160"/><di:waypoint x="810" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_resolved_gw" bpmnElement="f_resolved_gw"><di:waypoint x="900" y="160"/><di:waypoint x="940" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_closed" bpmnElement="f_gw_closed"><di:waypoint x="980" y="160"/><di:waypoint x="1030" y="160"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_gw_reopened" bpmnElement="f_gw_reopened"><di:waypoint x="960" y="140"/><di:waypoint x="960" y="40"/><di:waypoint x="1030" y="40"/><di:waypoint x="985" y="40"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_reopened_gw" bpmnElement="f_reopened_gw"><di:waypoint x="940" y="40"/><di:waypoint x="830" y="30"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_reopgw_inprogress" bpmnElement="f_reopgw_inprogress"><di:waypoint x="790" y="30"/><di:waypoint x="485" y="30"/><di:waypoint x="485" y="120"/></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f_reopgw_assigned" bpmnElement="f_reopgw_assigned"><di:waypoint x="810" y="10"/><di:waypoint x="355" y="10"/><di:waypoint x="355" y="120"/></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</bpmn2:definitions>

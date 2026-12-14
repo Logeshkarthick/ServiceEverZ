@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn2:definitions xmlns="http://www.jboss.org/drools"
+                    xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                    xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                    xmlns:tns="http://www.jboss.org/drools"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    id="Definition"
+                    targetNamespace="http://www.jboss.org/drools">
+
+  <bpmn2:itemDefinition id="_objectItem" structureRef="java.lang.Object" />
+  <bpmn2:itemDefinition id="_stringItem" structureRef="java.lang.String" />
+  <bpmn2:itemDefinition id="_longItem" structureRef="java.lang.Long" />
+
+  <bpmn2:process id="user-offboarding-process"
+                 name="User Offboarding Process"
+                 isExecutable="true"
+                 processType="Private"
+                 tns:packageName="com.serviceeverz.userservice.workflow">
+
+    <!-- ── Process variables ─────────────────────────────────────────── -->
+    <bpmn2:property id="userId" itemSubjectRef="_longItem" />
+    <bpmn2:property id="adminEmail" itemSubjectRef="_stringItem" />
+    <bpmn2:property id="resultHolder" itemSubjectRef="_objectItem" />
+    <bpmn2:property id="deactivationStatus" itemSubjectRef="_stringItem" />
+    <bpmn2:property id="accessRevocationStatus" itemSubjectRef="_stringItem" />
+    <bpmn2:property id="assetReclaimStatus" itemSubjectRef="_stringItem" />
+
+    <bpmn2:startEvent id="StartEvent_1" name="Offboarding Requested">
+      <bpmn2:outgoing>Flow_1</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <!-- Step 1: Deactivation -->
+    <bpmn2:scriptTask id="ScriptTask_Deactivate" name="Deactivation" scriptFormat="http://www.java.com/java">
+      <bpmn2:incoming>Flow_1</bpmn2:incoming>
+      <bpmn2:outgoing>Flow_2</bpmn2:outgoing>
+      <bpmn2:script>com.serviceeverz.userservice.workflow.support.WorkflowSpringContext
+    .getBean(com.serviceeverz.userservice.workflow.tasks.DeactivationTask.class)
+    .execute(kcontext);</bpmn2:script>
+    </bpmn2:scriptTask>
+
+    <!-- Step 2: Access revocation -->
+    <bpmn2:scriptTask id="ScriptTask_RevokeAccess" name="Access Revocation" scriptFormat="http://www.java.com/java">
+      <bpmn2:incoming>Flow_2</bpmn2:incoming>
+      <bpmn2:outgoing>Flow_3</bpmn2:outgoing>
+      <bpmn2:script>com.serviceeverz.userservice.workflow.support.WorkflowSpringContext
+    .getBean(com.serviceeverz.userservice.workflow.tasks.AccessRevocationTask.class)
+    .execute(kcontext);</bpmn2:script>
+    </bpmn2:scriptTask>
+
+    <!-- Step 3: Asset reclaim (cross-service call into asset-service) -->
+    <bpmn2:scriptTask id="ScriptTask_ReclaimAssets" name="Asset Reclaim" scriptFormat="http://www.java.com/java">
+      <bpmn2:incoming>Flow_3</bpmn2:incoming>
+      <bpmn2:outgoing>Flow_4</bpmn2:outgoing>
+      <bpmn2:script>com.serviceeverz.userservice.workflow.support.WorkflowSpringContext
+    .getBean(com.serviceeverz.userservice.workflow.tasks.AssetReclaimTask.class)
+    .execute(kcontext);</bpmn2:script>
+    </bpmn2:scriptTask>
+
+    <bpmn2:endEvent id="EndEvent_1" name="Offboarding Complete">
+      <bpmn2:incoming>Flow_4</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="ScriptTask_Deactivate" />
+    <bpmn2:sequenceFlow id="Flow_2" sourceRef="ScriptTask_Deactivate" targetRef="ScriptTask_RevokeAccess" />
+    <bpmn2:sequenceFlow id="Flow_3" sourceRef="ScriptTask_RevokeAccess" targetRef="ScriptTask_ReclaimAssets" />
+    <bpmn2:sequenceFlow id="Flow_4" sourceRef="ScriptTask_ReclaimAssets" targetRef="EndEvent_1" />
+
+  </bpmn2:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane bpmnElement="user-offboarding-process" id="BPMNPlane_1">
+      <bpmndi:BPMNShape bpmnElement="StartEvent_1" id="BPMNShape_StartEvent_1">
+        <dc:Bounds x="40" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="ScriptTask_Deactivate" id="BPMNShape_ScriptTask_Deactivate">
+        <dc:Bounds x="140" y="60" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="ScriptTask_RevokeAccess" id="BPMNShape_ScriptTask_RevokeAccess">
+        <dc:Bounds x="320" y="60" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="ScriptTask_ReclaimAssets" id="BPMNShape_ScriptTask_ReclaimAssets">
+        <dc:Bounds x="500" y="60" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="EndEvent_1" id="BPMNShape_EndEvent_1">
+        <dc:Bounds x="680" y="80" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge bpmnElement="Flow_1" id="BPMNEdge_Flow_1">
+        <di:waypoint x="76" y="98" />
+        <di:waypoint x="140" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge bpmnElement="Flow_2" id="BPMNEdge_Flow_2">
+        <di:waypoint x="260" y="100" />
+        <di:waypoint x="320" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge bpmnElement="Flow_3" id="BPMNEdge_Flow_3">
+        <di:waypoint x="440" y="100" />
+        <di:waypoint x="500" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge bpmnElement="Flow_4" id="BPMNEdge_Flow_4">
+        <di:waypoint x="620" y="100" />
+        <di:waypoint x="680" y="98" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</bpmn2:definitions>

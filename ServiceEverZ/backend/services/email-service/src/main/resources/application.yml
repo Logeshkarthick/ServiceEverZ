@@ -1,0 +1,58 @@
+server:
+  port: 0
+spring:
+  application:
+    name: email-service
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: relevantz.servicedesk@gmail.com
+    password: hvcyefchhtpnqwbx
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+  kafka:
+    bootstrap-servers: kafka:9092
+    consumer:
+      group-id: email-service-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.serviceeverz.emailservice.event
+        spring.json.value.default.type: com.serviceeverz.emailservice.event.UserCreatedEvent
+        spring.json.use.type.headers: false
+
+app:
+  kafka:
+    topic:
+      user-created: user.created
+
+# ── Kafka — consumes the email-automation events published by ticket-service,
+# approval-service and assignment-service (ticket created/assigned/resolved/
+# closed/reopened, L1/L2/resource-owner approved/rejected, reminders, etc.) ──
+kafka:
+  bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+
+email:
+  events:
+    topic: serviceeverz.email.events
+    topic-partitions: 3
+    consumer-group: email-service-group
+    concurrency: 3
+    dlt-suffix: .DLT
+    retry:
+      max-attempts: 3
+      backoff-ms: 2000
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-service:8761/eureka/
+
+  instance:
+    prefer-ip-address: true
+

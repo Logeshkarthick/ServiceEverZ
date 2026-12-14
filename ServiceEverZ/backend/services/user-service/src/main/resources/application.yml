@@ -1,0 +1,56 @@
+server:
+  port: 0
+ 
+spring:
+  application:
+    name: user-service
+  datasource:
+    url: jdbc:mysql://mysql:3306/serviceeverz?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: root
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 2
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    database-platform: org.hibernate.dialect.MySQLDialect
+  kafka:
+    bootstrap-servers: kafka:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      properties:
+        spring.json.add.type.headers: false
+
+app:
+  kafka:
+    topic:
+      user-created: user.created
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-service:8761/eureka/
+  instance:
+    prefer-ip-address: true
+    # Ensures the service registers by IP address and randomized instance IDs to Eureka
+    instance-id: ${spring.application.name}:${random.value}
+ 
+admin:
+  default:
+    email: mathavan.muthuraja@relevantz.com
+    password: Admin@123
+    firstName: Mathavan
+    lastName: Raj
+    employeeId: 1001
+ 
+mail:
+  service:
+    url: http://api-gateway:8080

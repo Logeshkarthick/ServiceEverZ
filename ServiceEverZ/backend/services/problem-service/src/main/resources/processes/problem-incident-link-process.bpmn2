@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Use case #31 (Problem Service) — sub-process links to related Incidents
+  (ProblemIncidentLink).
+
+  A short-lived process spawned once per incident link (see
+  ProblemServiceImpl#linkIncident / #linkIncidents), independent of the main
+  "problemResolutionProcess" token — linking incidents can happen at any point in a
+  problem's life (often repeatedly, as more incidents turn out to share the same root
+  cause) without blocking or being blocked by the RCA/Workaround/Fix/Closure stages.
+
+  Fully automatic (a single script task, no wait states) — it runs start-to-finish inside
+  WorkflowEngineService#startProcess and is disposed before that call even returns. The
+  actual ProblemIncidentLink row is written by ProblemServiceImpl itself (consistent with
+  how the rest of this service already persists via its repositories); this process
+  formally models the event as its own sub-process, as the use case asks for.
+-->
+<bpmn2:definitions
+    xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    id="_problemIncidentLinkProcessDefs"
+    targetNamespace="http://www.serviceeverz.com/problem-service/problem-incident-link-process">
+
+  <bpmn2:itemDefinition id="_problemIdItem2" structureRef="java.lang.Long" />
+  <bpmn2:itemDefinition id="_incidentIdItem" structureRef="java.lang.Long" />
+
+  <bpmn2:process id="problemIncidentLinkProcess" name="Problem-Incident Link Sub-Process" isExecutable="true" processType="Public">
+
+    <bpmn2:property id="problemId" itemSubjectRef="_problemIdItem2" />
+    <bpmn2:property id="incidentId" itemSubjectRef="_incidentIdItem" />
+
+    <bpmn2:startEvent id="start" name="Incident Linked">
+      <bpmn2:outgoing>flow1</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:scriptTask id="scriptRecordLink" name="Record Link Event" scriptFormat="http://www.java.com/java">
+      <bpmn2:incoming>flow1</bpmn2:incoming>
+      <bpmn2:outgoing>flow2</bpmn2:outgoing>
+      <bpmn2:script>System.out.println("[problemIncidentLinkProcess] problemId=" + problemId + " linked to incidentId=" + incidentId);</bpmn2:script>
+    </bpmn2:scriptTask>
+
+    <bpmn2:endEvent id="end" name="Link Recorded">
+      <bpmn2:incoming>flow2</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="flow1" sourceRef="start" targetRef="scriptRecordLink" />
+    <bpmn2:sequenceFlow id="flow2" sourceRef="scriptRecordLink" targetRef="end" />
+
+  </bpmn2:process>
+</bpmn2:definitions>

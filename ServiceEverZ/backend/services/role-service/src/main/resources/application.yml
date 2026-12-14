@@ -1,0 +1,40 @@
+server:
+  port: 0
+spring:
+  application:
+    name: role-service
+  datasource:
+    url: jdbc:mysql://mysql:3306/serviceeverz?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: root
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+  kafka:
+    bootstrap-servers: kafka:9092
+    consumer:
+      group-id: role-service-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.serviceeverz.roleservice.event
+        spring.json.value.default.type: com.serviceeverz.roleservice.event.UserCreatedEvent
+        spring.json.use.type.headers: false
+
+app:
+  kafka:
+    topic:
+      user-created: user.created
+  role:
+    default-role-name: END_USER
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-service:8761/eureka/
+
+  instance:
+    prefer-ip-address: true

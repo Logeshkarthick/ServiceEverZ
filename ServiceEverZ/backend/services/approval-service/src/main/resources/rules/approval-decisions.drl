@@ -1,0 +1,158 @@
+package com.rvz.approvalservice.rules;
+
+import com.rvz.approvalservice.rules.SlaMinutesFacts;
+import com.rvz.approvalservice.rules.HistoryStatusFacts;
+import com.rvz.approvalservice.rules.ApprovalGuardFacts;
+import com.rvz.approvalservice.entity.TicketStatus;
+
+/*
+ * ===========================================================================
+ * SLA MINUTES RULES
+ * Mirrors ApprovalServiceImpl#triggerAssignmentAndSla's hardcoded switch
+ * exactly: CRITICAL=240, HIGH=480, LOW=2880, default=1440.
+ * ===========================================================================
+ */
+
+rule "SLA minutes - CRITICAL priority"
+    when
+        $f : SlaMinutesFacts(priority == "CRITICAL")
+    then
+        $f.setSlaMinutes(240L);
+end
+
+rule "SLA minutes - HIGH priority"
+    when
+        $f : SlaMinutesFacts(priority == "HIGH")
+    then
+        $f.setSlaMinutes(480L);
+end
+
+rule "SLA minutes - LOW priority"
+    when
+        $f : SlaMinutesFacts(priority == "LOW")
+    then
+        $f.setSlaMinutes(2880L);
+end
+
+// Matches the old switch's "default" arm — MEDIUM, null, or any other value.
+rule "SLA minutes - default (MEDIUM or unrecognized)"
+    when
+        $f : SlaMinutesFacts(priority == null || (priority != "CRITICAL" && priority != "HIGH" && priority != "LOW"))
+    then
+        $f.setSlaMinutes(1440L);
+end
+
+
+/*
+ * ===========================================================================
+ * HISTORY STATUS MAPPING RULES
+ * Mirrors the level/outcome -> TicketStatus switch inside processApproval
+ * exactly: any rejection -> REJECTED (was CANCELLED); otherwise L1 -> L1_APPROVED,
+ * L2 or RESOURCE -> L2_APPROVED (Resource Owner is the final approval
+ * stage and reuses the L2_APPROVED history status, same as before);
+ * default -> OPEN.
+ * ===========================================================================
+ */
+
+rule "History status - rejected at any level"
+    when
+        $f : HistoryStatusFacts(rejected == true)
+    then
+        $f.setHistoryStatus(TicketStatus.REJECTED);
+end
+
+rule "History status - L1 approved"
+    when
+        $f : HistoryStatusFacts(rejected == false, level == "L1")
+    then
+        $f.setHistoryStatus(TicketStatus.L1_APPROVED);
+end
+
+rule "History status - L2 approved"
+    when
+        $f : HistoryStatusFacts(rejected == false, level == "L2")
+    then
+        $f.setHistoryStatus(TicketStatus.L2_APPROVED);
+end
+
+rule "History status - Resource Owner approved (final stage, reuses L2_APPROVED)"
+    when
+        $f : HistoryStatusFacts(rejected == false, level == "RESOURCE")
+    then
+        $f.setHistoryStatus(TicketStatus.L2_APPROVED);
+end
+
+rule "History status - default for unrecognized level"
+    when
+        $f : HistoryStatusFacts(rejected == false, level != "L1", level != "L2", level != "RESOURCE")
+    then
+        $f.setHistoryStatus(TicketStatus.OPEN);
+end
+
+
+/*
+ * ===========================================================================
+ * APPROVAL GUARD RULES
+ * Mirrors the pre-condition checks at the top of processL1/processL2/
+ * processResourceOwner exactly — same conditions, same denial reasons
+ * (word-for-word from the original exception messages), same order of
+ * precedence preserved by only ever having one rule match per level's
+ * facts (each guard is evaluated as a separate ApprovalGuardFacts call
+ * from the service, in the same order the original code checked them).
+ * ===========================================================================
+ */
+
+// processL1 guard: L1 already processed
+rule "L1 guard - already processed"
+    when
+        $f : ApprovalGuardFacts(level == "L1", l1Status != "PENDING")
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("L1 approval already processed with status: " + $f.getL1Status());
+end
+
+// processL2 guard 1: L2 cannot act before L1 approval is completed
+rule "L2 guard - L1 not yet approved"
+    when
+        $f : ApprovalGuardFacts(level == "L2", l1Status != "APPROVED")
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("L2 cannot act before L1 approval is completed");
+end
+
+// processL2 guard 2: L2 already processed
+rule "L2 guard - already processed"
+    when
+        $f : ApprovalGuardFacts(level == "L2", l1Status == "APPROVED", l2Status != "PENDING")
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("L2 approval already processed with status: " + $f.getL2Status());
+end
+
+// processResourceOwner guard 1: resource approval not required for this ticket
+rule "Resource owner guard - not required"
+    when
+        $f : ApprovalGuardFacts(level == "RESOURCE", requiresResourceApproval == false)
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("Resource owner approval is not required for this ticket");
+end
+
+// processResourceOwner guard 2: cannot act before L2 approval is completed
+rule "Resource owner guard - L2 not yet approved"
+    when
+        $f : ApprovalGuardFacts(level == "RESOURCE", requiresResourceApproval == true, l2Status != "APPROVED")
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("Resource owner cannot act before L2 approval is completed");
+end
+
+// processResourceOwner guard 3: already processed
+rule "Resource owner guard - already processed"
+    when
+        $f : ApprovalGuardFacts(level == "RESOURCE", requiresResourceApproval == true,
+                                 l2Status == "APPROVED", resourceOwnerStatus != "PENDING")
+    then
+        $f.setAllowed(false);
+        $f.setDenialReason("Resource owner approval already processed");
+end

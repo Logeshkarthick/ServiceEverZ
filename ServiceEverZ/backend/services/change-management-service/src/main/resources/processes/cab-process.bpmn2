@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Use case #31 — Change Advisory Board (CAB) Process.
+
+  Submit -> Manager Review -> Freeze-Window Check -> Approve/Reject -> Implement -> Close,
+  modelled as a BPMN2 process with exclusive gateways. The Freeze-Window conflict check is a
+  decision node (FreezeConflictCheckHandler) that can route straight through when there is no
+  overlap, or park at a Manual Override wait node when the plan collides with a declared
+  freeze window.
+
+  "Task" nodes with a drools:taskName attribute are custom work items resolved at runtime by
+  WorkflowEngineService against org.kie.api.runtime.process.WorkItemHandler implementations:
+    - ManagerReview, ManualOverride, Implement, Close  -> PausingWorkItemHandler (wait states)
+    - FreezeConflictCheck                              -> FreezeConflictCheckHandler (auto)
+-->
+<bpmn2:definitions
+    xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:drools="http://www.jboss.org/drools"
+    id="_cabProcessDefs"
+    targetNamespace="http://www.serviceeverz.com/change-management/cab-process">
+
+  <bpmn2:itemDefinition id="_changePlanIdItem" structureRef="java.lang.Long" />
+  <bpmn2:itemDefinition id="_decisionItem" structureRef="java.lang.String" />
+  <bpmn2:itemDefinition id="_conflictItem" structureRef="java.lang.Boolean" />
+  <bpmn2:itemDefinition id="_conflictSummaryItem" structureRef="java.lang.String" />
+  <bpmn2:itemDefinition id="_overrideProceedItem" structureRef="java.lang.Boolean" />
+
+  <bpmn2:process id="cabProcess" name="Change Advisory Board Process" isExecutable="true" processType="Public">
+
+    <bpmn2:property id="changePlanId" itemSubjectRef="_changePlanIdItem" />
+    <bpmn2:property id="decision" itemSubjectRef="_decisionItem" />
+    <bpmn2:property id="conflict" itemSubjectRef="_conflictItem" />
+    <bpmn2:property id="conflictSummary" itemSubjectRef="_conflictSummaryItem" />
+    <bpmn2:property id="overrideProceed" itemSubjectRef="_overrideProceedItem" />
+
+    <bpmn2:startEvent id="start" name="Change Submitted">
+      <bpmn2:outgoing>flow1</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:task id="taskManagerReview" name="Manager Review" drools:taskName="ManagerReview">
+      <bpmn2:incoming>flow1</bpmn2:incoming>
+      <bpmn2:outgoing>flow2</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:exclusiveGateway id="gwDecision" name="Manager Decision?" gatewayDirection="Diverging" default="flowRevision">
+      <bpmn2:incoming>flow2</bpmn2:incoming>
+      <bpmn2:outgoing>flowApproved</bpmn2:outgoing>
+      <bpmn2:outgoing>flowRejected</bpmn2:outgoing>
+      <bpmn2:outgoing>flowRevision</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:endEvent id="endRejected" name="Rejected">
+      <bpmn2:incoming>flowRejected</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:endEvent id="endRevision" name="Revision Requested">
+      <bpmn2:incoming>flowRevision</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:task id="taskFreezeCheck" name="Freeze-Window Conflict Check" drools:taskName="FreezeConflictCheck">
+      <bpmn2:incoming>flowApproved</bpmn2:incoming>
+      <bpmn2:outgoing>flow3</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:exclusiveGateway id="gwConflict" name="Freeze Conflict?" gatewayDirection="Diverging" default="flowNoConflict">
+      <bpmn2:incoming>flow3</bpmn2:incoming>
+      <bpmn2:outgoing>flowConflict</bpmn2:outgoing>
+      <bpmn2:outgoing>flowNoConflict</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:task id="taskManualOverride" name="Manual Override Decision" drools:taskName="ManualOverride">
+      <bpmn2:incoming>flowConflict</bpmn2:incoming>
+      <bpmn2:outgoing>flow4</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:exclusiveGateway id="gwOverride" name="Override Approved?" gatewayDirection="Diverging" default="flowCancelled">
+      <bpmn2:incoming>flow4</bpmn2:incoming>
+      <bpmn2:outgoing>flowProceed</bpmn2:outgoing>
+      <bpmn2:outgoing>flowCancelled</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:endEvent id="endCancelled" name="Cancelled Due To Freeze">
+      <bpmn2:incoming>flowCancelled</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:exclusiveGateway id="gwConverge" name="Ready To Implement" gatewayDirection="Converging">
+      <bpmn2:incoming>flowNoConflict</bpmn2:incoming>
+      <bpmn2:incoming>flowProceed</bpmn2:incoming>
+      <bpmn2:outgoing>flow5</bpmn2:outgoing>
+    </bpmn2:exclusiveGateway>
+
+    <bpmn2:task id="taskImplement" name="Implement Change" drools:taskName="Implement">
+      <bpmn2:incoming>flow5</bpmn2:incoming>
+      <bpmn2:outgoing>flow6</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:task id="taskClose" name="Close Change" drools:taskName="Close">
+      <bpmn2:incoming>flow6</bpmn2:incoming>
+      <bpmn2:outgoing>flow7</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:endEvent id="endClosed" name="Closed">
+      <bpmn2:incoming>flow7</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="flow1" sourceRef="start" targetRef="taskManagerReview" />
+    <bpmn2:sequenceFlow id="flow2" sourceRef="taskManagerReview" targetRef="gwDecision" />
+
+    <bpmn2:sequenceFlow id="flowApproved" sourceRef="gwDecision" targetRef="taskFreezeCheck">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.java.com/java">return "APPROVED".equals(decision);</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flowRejected" sourceRef="gwDecision" targetRef="endRejected">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.java.com/java">return "REJECTED".equals(decision);</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flowRevision" sourceRef="gwDecision" targetRef="endRevision" />
+
+    <bpmn2:sequenceFlow id="flow3" sourceRef="taskFreezeCheck" targetRef="gwConflict" />
+
+    <bpmn2:sequenceFlow id="flowConflict" sourceRef="gwConflict" targetRef="taskManualOverride">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.java.com/java">return conflict != null &amp;&amp; conflict;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flowNoConflict" sourceRef="gwConflict" targetRef="gwConverge" />
+
+    <bpmn2:sequenceFlow id="flow4" sourceRef="taskManualOverride" targetRef="gwOverride" />
+
+    <bpmn2:sequenceFlow id="flowProceed" sourceRef="gwOverride" targetRef="gwConverge">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" language="http://www.java.com/java">return overrideProceed != null &amp;&amp; overrideProceed;</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flowCancelled" sourceRef="gwOverride" targetRef="endCancelled" />
+
+    <bpmn2:sequenceFlow id="flow5" sourceRef="gwConverge" targetRef="taskImplement" />
+    <bpmn2:sequenceFlow id="flow6" sourceRef="taskImplement" targetRef="taskClose" />
+    <bpmn2:sequenceFlow id="flow7" sourceRef="taskClose" targetRef="endClosed" />
+
+  </bpmn2:process>
+</bpmn2:definitions>

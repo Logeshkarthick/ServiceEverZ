@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Use case #31 (Problem Service) — Problem-to-Known-Error Resolution.
+
+  Problem Logged -> RCA (RcaRequest) -> Workaround Published -> Known Error Recorded ->
+  Permanent Fix -> Closure, modelled as a long-running process with a human-task wait state
+  at each ITIL stage. No gateways/branching are needed — this is a straight sequential
+  lifecycle mirroring ProblemStatus (LOGGED -> ... -> RCA_IN_PROGRESS -> WORKAROUND_PROVIDED
+  -> KNOWN_ERROR -> CLOSED), which ProblemServiceImpl still owns as the durable record; this
+  process is the orchestration/wait-state layer on top of it.
+
+  "Task" nodes with a drools:taskName attribute are custom work items resolved at runtime by
+  WorkflowEngineService's PausingWorkItemHandler — the process genuinely parks at each one
+  until the matching REST call (submitRca / provideWorkaround / applyPermanentFix /
+  closeProblem) signals it.
+-->
+<bpmn2:definitions
+    xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:drools="http://www.jboss.org/drools"
+    id="_problemResolutionProcessDefs"
+    targetNamespace="http://www.serviceeverz.com/problem-service/problem-resolution-process">
+
+  <bpmn2:itemDefinition id="_problemIdItem" structureRef="java.lang.Long" />
+
+  <bpmn2:process id="problemResolutionProcess" name="Problem-to-Known-Error Resolution Process" isExecutable="true" processType="Public">
+
+    <bpmn2:property id="problemId" itemSubjectRef="_problemIdItem" />
+
+    <bpmn2:startEvent id="start" name="Problem Logged">
+      <bpmn2:outgoing>flow1</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:task id="taskRca" name="Root Cause Analysis" drools:taskName="SubmitRca">
+      <bpmn2:incoming>flow1</bpmn2:incoming>
+      <bpmn2:outgoing>flow2</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:task id="taskWorkaround" name="Publish Workaround" drools:taskName="ProvideWorkaround">
+      <bpmn2:incoming>flow2</bpmn2:incoming>
+      <bpmn2:outgoing>flow3</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:task id="taskPermanentFix" name="Record Known Error &amp; Apply Permanent Fix" drools:taskName="ApplyPermanentFix">
+      <bpmn2:incoming>flow3</bpmn2:incoming>
+      <bpmn2:outgoing>flow4</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:task id="taskClose" name="Closure" drools:taskName="CloseProblem">
+      <bpmn2:incoming>flow4</bpmn2:incoming>
+      <bpmn2:outgoing>flow5</bpmn2:outgoing>
+    </bpmn2:task>
+
+    <bpmn2:endEvent id="endClosed" name="Closed">
+      <bpmn2:incoming>flow5</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:sequenceFlow id="flow1" sourceRef="start" targetRef="taskRca" />
+    <bpmn2:sequenceFlow id="flow2" sourceRef="taskRca" targetRef="taskWorkaround" />
+    <bpmn2:sequenceFlow id="flow3" sourceRef="taskWorkaround" targetRef="taskPermanentFix" />
+    <bpmn2:sequenceFlow id="flow4" sourceRef="taskPermanentFix" targetRef="taskClose" />
+    <bpmn2:sequenceFlow id="flow5" sourceRef="taskClose" targetRef="endClosed" />
+
+  </bpmn2:process>
+</bpmn2:definitions>

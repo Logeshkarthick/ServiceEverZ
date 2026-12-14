@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ServiceEverZ — Ticket Lifecycle Process (BPMN2)
+  =================================================
+  This is a real, standards-compliant BPMN 2.0 process definition. It can be
+  opened and visually edited in any BPMN2-compliant modeler (Eclipse BPMN2
+  Modeler, bpmn.io, Camunda Modeler, etc.) — the diagram below (BPMNDI) is
+  what gives the "visual, auditable flow" the ticket lifecycle now has.
+
+  It is loaded and interpreted at runtime by a small, dependency-free JDK-only
+  XML/graph interpreter (see com.relevantz.ticketservice.workflow) instead of
+  a jBPM engine, because jBPM 7.x (last release: 7.74.1.Final) transitively
+  depends on a Drools/KIE 7.x core that is binary-incompatible with the
+  Drools 9.44.0.Final engine already used in this service for SLA/approval
+  rules (org.drools.core internals changed substantially between the 7.x and
+  9.x KIE lines, and jBPM itself was never re-released against 9.x — it was
+  superseded by Kogito for cloud-native process automation). Mixing the two
+  major versions on one classpath is not something Maven can resolve safely
+  (only one version of org.drools:drools-core / org.kie:kie-api can be on the
+  classpath at a time), so rather than risk NoSuchMethodError/NoClassDefFoundError
+  at runtime — or downgrading the already-working Drools 9.44.0.Final rule
+  engine — the process graph below is interpreted directly, in plain Java,
+  using only classes already on the JDK module path (javax.xml.parsers /
+  org.w3c.dom). The existing Drools rules engine (DroolsConfig, ticket-decisions.drl,
+  TicketDecisionService) is completely untouched.
+
+  Custom extension attributes in the "relevantz" namespace map each BPMN task
+  node to a com.relevantz.ticketservice.model.TicketStatus value, and each
+  sequence flow's <bpmn2:conditionExpression> carries the *name* of a guard
+  condition (evaluated by TicketWorkflowEngine's guard registry) rather than a
+  literal FEEL/Java expression — this keeps the file 100% standard, valid BPMN2
+  XML while still driving real guard logic in Java.
+-->
+<bpmn2:definitions xmlns:bpmn2="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                    xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                    xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xmlns:relevantz="http://relevantz.com/serviceeverz/ticket-workflow"
+                    id="Definitions_TicketLifecycle"
+                    targetNamespace="http://relevantz.com/serviceeverz/ticket-workflow">
+
+  <bpmn2:process id="TicketLifecycleProcess" name="Ticket Lifecycle" isExecutable="true">
+
+    <!-- ===================== EVENTS ===================== -->
+    <bpmn2:startEvent id="start_new" name="Ticket Raised">
+      <bpmn2:outgoing>flow_start_to_new</bpmn2:outgoing>
+    </bpmn2:startEvent>
+
+    <bpmn2:endEvent id="end_closed" name="Closed" relevantz:status="CLOSED">
+      <bpmn2:incoming>flow_resolved_to_closed</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <bpmn2:endEvent id="end_cancelled" name="Cancelled (End)">
+      <bpmn2:incoming>flow_cancelled_to_end</bpmn2:incoming>
+    </bpmn2:endEvent>
+
+    <!-- ===================== TASKS (mapped to TicketStatus) ===================== -->
+    <bpmn2:userTask id="task_new" name="New" relevantz:status="OPEN">
+      <bpmn2:incoming>flow_start_to_new</bpmn2:incoming>
+      <bpmn2:outgoing>flow_new_to_assigned</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_new_to_cancelled</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_assigned" name="Assigned" relevantz:status="ASSIGNED">
+      <bpmn2:incoming>flow_new_to_assigned</bpmn2:incoming>
+      <bpmn2:incoming>flow_reopened_to_assigned</bpmn2:incoming>
+      <bpmn2:outgoing>flow_assigned_to_inprogress</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_in_progress" name="In Progress" relevantz:status="IN_PROGRESS">
+      <bpmn2:incoming>flow_assigned_to_inprogress</bpmn2:incoming>
+      <bpmn2:incoming>flow_onhold_to_inprogress</bpmn2:incoming>
+      <bpmn2:incoming>flow_reopened_to_inprogress</bpmn2:incoming>
+      <bpmn2:outgoing>flow_inprogress_to_onhold</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_inprogress_to_pendingack</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_inprogress_to_resolved</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_on_hold" name="On Hold" relevantz:status="ON_HOLD">
+      <bpmn2:incoming>flow_inprogress_to_onhold</bpmn2:incoming>
+      <bpmn2:outgoing>flow_onhold_to_inprogress</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_onhold_to_resolved</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_pending_ack" name="Pending User Acknowledgement" relevantz:status="PENDING_USER_ACK">
+      <bpmn2:incoming>flow_inprogress_to_pendingack</bpmn2:incoming>
+      <bpmn2:outgoing>flow_pendingack_to_resolved</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_resolved" name="Resolved" relevantz:status="RESOLVED">
+      <bpmn2:incoming>flow_inprogress_to_resolved</bpmn2:incoming>
+      <bpmn2:incoming>flow_onhold_to_resolved</bpmn2:incoming>
+      <bpmn2:incoming>flow_pendingack_to_resolved</bpmn2:incoming>
+      <bpmn2:outgoing>flow_resolved_to_closed</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_resolved_to_reopened</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_reopened" name="Reopened" relevantz:status="REOPENED">
+      <bpmn2:incoming>flow_resolved_to_reopened</bpmn2:incoming>
+      <bpmn2:outgoing>flow_reopened_to_inprogress</bpmn2:outgoing>
+      <bpmn2:outgoing>flow_reopened_to_assigned</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <bpmn2:userTask id="task_cancelled" name="Cancelled" relevantz:status="CANCELLED">
+      <bpmn2:incoming>flow_new_to_cancelled</bpmn2:incoming>
+      <bpmn2:outgoing>flow_cancelled_to_end</bpmn2:outgoing>
+    </bpmn2:userTask>
+
+    <!-- ===================== SEQUENCE FLOWS (edges + guards) ===================== -->
+    <bpmn2:sequenceFlow id="flow_start_to_new" sourceRef="start_new" targetRef="task_new"/>
+
+    <bpmn2:sequenceFlow id="flow_new_to_assigned" name="Assign" sourceRef="task_new" targetRef="task_assigned">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireAssignee">guard:requireAssignee</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="flow_assigned_to_inprogress" name="Acknowledge / Start Work" sourceRef="task_assigned" targetRef="task_in_progress"/>
+
+    <bpmn2:sequenceFlow id="flow_new_to_cancelled" name="Cancel" sourceRef="task_new" targetRef="task_cancelled">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireCancelReason">guard:requireCancelReason</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flow_cancelled_to_end" sourceRef="task_cancelled" targetRef="end_cancelled"/>
+
+    <bpmn2:sequenceFlow id="flow_inprogress_to_onhold" name="Pause SLA" sourceRef="task_in_progress" targetRef="task_on_hold">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireHoldReason">guard:requireHoldReason</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flow_onhold_to_inprogress" name="Resume SLA" sourceRef="task_on_hold" targetRef="task_in_progress"/>
+
+    <bpmn2:sequenceFlow id="flow_inprogress_to_pendingack" name="Resolve (await acknowledgement)" sourceRef="task_in_progress" targetRef="task_pending_ack">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireResolutionNotes">guard:requireResolutionNotes</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flow_pendingack_to_resolved" name="User Acknowledges" sourceRef="task_pending_ack" targetRef="task_resolved"/>
+
+    <bpmn2:sequenceFlow id="flow_inprogress_to_resolved" name="Resolve" sourceRef="task_in_progress" targetRef="task_resolved">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireResolutionNotes">guard:requireResolutionNotes</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flow_onhold_to_resolved" name="Resolve" sourceRef="task_on_hold" targetRef="task_resolved">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireResolutionNotes">guard:requireResolutionNotes</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+    <bpmn2:sequenceFlow id="flow_resolved_to_closed" name="Close" sourceRef="task_resolved" targetRef="end_closed"/>
+
+    <bpmn2:sequenceFlow id="flow_resolved_to_reopened" name="Reopen" sourceRef="task_resolved" targetRef="task_reopened">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireReopenReason">guard:requireReopenReason</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+    <bpmn2:sequenceFlow id="flow_reopened_to_inprogress" name="Resume Work" sourceRef="task_reopened" targetRef="task_in_progress"/>
+    <bpmn2:sequenceFlow id="flow_reopened_to_assigned" name="Reassign" sourceRef="task_reopened" targetRef="task_assigned">
+      <bpmn2:conditionExpression xsi:type="bpmn2:tFormalExpression" relevantz:guard="requireAssignee">guard:requireAssignee</bpmn2:conditionExpression>
+    </bpmn2:sequenceFlow>
+
+  </bpmn2:process>
+
+  <!-- ===================== VISUAL DIAGRAM (BPMNDI) ===================== -->
+  <bpmndi:BPMNDiagram id="BPMNDiagram_TicketLifecycle">
+    <bpmndi:BPMNPlane id="BPMNPlane_TicketLifecycle" bpmnElement="TicketLifecycleProcess">
+
+      <bpmndi:BPMNShape id="Shape_start_new" bpmnElement="start_new">
+        <dc:Bounds x="40" y="142" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_new" bpmnElement="task_new">
+        <dc:Bounds x="130" y="120" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_assigned" bpmnElement="task_assigned">
+        <dc:Bounds x="280" y="120" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_in_progress" bpmnElement="task_in_progress">
+        <dc:Bounds x="430" y="120" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_on_hold" bpmnElement="task_on_hold">
+        <dc:Bounds x="430" y="260" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_pending_ack" bpmnElement="task_pending_ack">
+        <dc:Bounds x="580" y="120" width="120" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_resolved" bpmnElement="task_resolved">
+        <dc:Bounds x="750" y="120" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_reopened" bpmnElement="task_reopened">
+        <dc:Bounds x="750" y="0" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_closed" bpmnElement="end_closed">
+        <dc:Bounds x="900" y="142" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_task_cancelled" bpmnElement="task_cancelled">
+        <dc:Bounds x="130" y="260" width="100" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_cancelled" bpmnElement="end_cancelled">
+        <dc:Bounds x="160" y="380" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_start_to_new" bpmnElement="flow_start_to_new">
+        <di:waypoint x="76" y="160"/><di:waypoint x="130" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_new_to_assigned" bpmnElement="flow_new_to_assigned">
+        <di:waypoint x="230" y="160"/><di:waypoint x="280" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_assigned_to_inprogress" bpmnElement="flow_assigned_to_inprogress">
+        <di:waypoint x="380" y="160"/><di:waypoint x="430" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_new_to_cancelled" bpmnElement="flow_new_to_cancelled">
+        <di:waypoint x="180" y="200"/><di:waypoint x="180" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_cancelled_to_end" bpmnElement="flow_cancelled_to_end">
+        <di:waypoint x="178" y="340"/><di:waypoint x="178" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_inprogress_to_onhold" bpmnElement="flow_inprogress_to_onhold">
+        <di:waypoint x="480" y="200"/><di:waypoint x="480" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_onhold_to_inprogress" bpmnElement="flow_onhold_to_inprogress">
+        <di:waypoint x="500" y="260"/><di:waypoint x="500" y="200"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_inprogress_to_pendingack" bpmnElement="flow_inprogress_to_pendingack">
+        <di:waypoint x="530" y="160"/><di:waypoint x="580" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_pendingack_to_resolved" bpmnElement="flow_pendingack_to_resolved">
+        <di:waypoint x="700" y="160"/><di:waypoint x="750" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_inprogress_to_resolved" bpmnElement="flow_inprogress_to_resolved">
+        <di:waypoint x="530" y="180"/><di:waypoint x="750" y="180"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_onhold_to_resolved" bpmnElement="flow_onhold_to_resolved">
+        <di:waypoint x="530" y="300"/><di:waypoint x="800" y="300"/><di:waypoint x="800" y="200"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_resolved_to_closed" bpmnElement="flow_resolved_to_closed">
+        <di:waypoint x="850" y="160"/><di:waypoint x="900" y="160"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_resolved_to_reopened" bpmnElement="flow_resolved_to_reopened">
+        <di:waypoint x="800" y="120"/><di:waypoint x="800" y="80"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_reopened_to_inprogress" bpmnElement="flow_reopened_to_inprogress">
+        <di:waypoint x="750" y="40"/><di:waypoint x="480" y="40"/><di:waypoint x="480" y="120"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_reopened_to_assigned" bpmnElement="flow_reopened_to_assigned">
+        <di:waypoint x="780" y="0"/><di:waypoint x="780" y="-40"/><di:waypoint x="330" y="-40"/><di:waypoint x="330" y="120"/>
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</bpmn2:definitions>

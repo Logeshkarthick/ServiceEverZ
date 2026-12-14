@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  KB Article Approval & Publishing process.
+
+  Draft -> (submit) -> Review [Human Task] -> Approved -> Published
+                                            -> Rejected
+                                            -> Sent Back (feedback loop: the
+                                               author revises the DRAFT/SENT_BACK
+                                               version outside this process and
+                                               resubmits, which starts a fresh
+                                               instance of this same process —
+                                               mirroring how KnowledgeBaseServiceImpl
+                                               already creates a new KbApproval row
+                                               per submission).
+
+  This process is intentionally kept simple: all durable state (who decided,
+  when, article/version status) continues to live in kb_article_version /
+  kb_approval exactly as before. This process only provides the human-task
+  orchestration (parking at "Review Article" until a decision is made,
+  reviewer reassignment before that decision, and a clear audit trail of
+  process/task ids) around the existing state machine.
+-->
+<definitions id="kb-approval-definitions"
+             typeLanguage="http://www.java.com/javaTypes"
+             expressionLanguage="http://www.mvel.org/2.0"
+             targetNamespace="http://www.jboss.org/drools"
+             xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:tns="http://www.jboss.org/drools"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:di="http://www.omg.org/spec/DD/20100524/DI">
+
+  <itemDefinition id="_articleVersionIdItem" structureRef="java.lang.Long"/>
+  <itemDefinition id="_approvalIdItem" structureRef="java.lang.Long"/>
+  <itemDefinition id="_reviewerIdItem" structureRef="java.lang.Long"/>
+  <itemDefinition id="_decisionItem" structureRef="java.lang.String"/>
+  <itemDefinition id="_taskNameItem" structureRef="java.lang.String"/>
+
+  <process processType="Private" isExecutable="true" id="kb-approval-process" name="KB Article Approval &amp; Publishing" tns:packageName="com.rvz.serviceeverz.knowledgebase.workflow">
+
+    <!-- Process variables -->
+    <property id="articleVersionId" itemSubjectRef="_articleVersionIdItem" name="articleVersionId"/>
+    <property id="approvalId" itemSubjectRef="_approvalIdItem" name="approvalId"/>
+    <property id="reviewerId" itemSubjectRef="_reviewerIdItem" name="reviewerId"/>
+    <property id="decision" itemSubjectRef="_decisionItem" name="decision"/>
+
+    <startEvent id="start" name="Version Submitted for Review">
+      <outgoing>flow_start_to_review</outgoing>
+    </startEvent>
+
+    <!-- Human Task node: the "tns:taskName" attribute on a generic <task> is the
+         standard jBPM convention for marking a task node's work item type as
+         "Human Task", which is the name the KbHumanTaskWorkItemHandler is
+         registered under in KbWorkflowProcessService. -->
+    <task id="reviewTask" name="Review Article" tns:taskName="Human Task">
+      <extensionElements/>
+      <incoming>flow_start_to_review</incoming>
+      <outgoing>flow_review_to_gateway</outgoing>
+      <ioSpecification>
+        <dataInput id="reviewTask_TaskNameInput" name="TaskName"/>
+        <dataInput id="reviewTask_ActorIdInput" name="ActorId"/>
+        <dataInput id="reviewTask_articleVersionIdInput" name="articleVersionId"/>
+        <dataInput id="reviewTask_approvalIdInput" name="approvalId"/>
+        <dataInput id="reviewTask_reviewerIdInput" name="reviewerId"/>
+        <inputSet>
+          <dataInputRefs>reviewTask_TaskNameInput</dataInputRefs>
+          <dataInputRefs>reviewTask_ActorIdInput</dataInputRefs>
+          <dataInputRefs>reviewTask_articleVersionIdInput</dataInputRefs>
+          <dataInputRefs>reviewTask_approvalIdInput</dataInputRefs>
+          <dataInputRefs>reviewTask_reviewerIdInput</dataInputRefs>
+        </inputSet>
+        <outputSet/>
+      </ioSpecification>
+      <dataInputAssociation>
+        <targetRef>reviewTask_TaskNameInput</targetRef>
+        <assignment>
+          <from xsi:type="tFormalExpression">Review KB Article Version</from>
+          <to xsi:type="tFormalExpression">reviewTask_TaskNameInput</to>
+        </assignment>
+      </dataInputAssociation>
+      <dataInputAssociation>
+        <targetRef>reviewTask_articleVersionIdInput</targetRef>
+        <assignment>
+          <from xsi:type="tFormalExpression">articleVersionId</from>
+          <to xsi:type="tFormalExpression">reviewTask_articleVersionIdInput</to>
+        </assignment>
+      </dataInputAssociation>
+      <dataInputAssociation>
+        <targetRef>reviewTask_approvalIdInput</targetRef>
+        <assignment>
+          <from xsi:type="tFormalExpression">approvalId</from>
+          <to xsi:type="tFormalExpression">reviewTask_approvalIdInput</to>
+        </assignment>
+      </dataInputAssociation>
+      <dataInputAssociation>
+        <targetRef>reviewTask_reviewerIdInput</targetRef>
+        <assignment>
+          <from xsi:type="tFormalExpression">reviewerId</from>
+          <to xsi:type="tFormalExpression">reviewTask_reviewerIdInput</to>
+        </assignment>
+      </dataInputAssociation>
+      <dataInputAssociation>
+        <targetRef>reviewTask_ActorIdInput</targetRef>
+        <assignment>
+          <from xsi:type="tFormalExpression">reviewerId</from>
+          <to xsi:type="tFormalExpression">reviewTask_ActorIdInput</to>
+        </assignment>
+      </dataInputAssociation>
+    </task>
+
+    <exclusiveGateway id="decisionGateway" name="Approval Decision" gatewayDirection="Diverging">
+      <incoming>flow_review_to_gateway</incoming>
+      <outgoing>flow_to_published</outgoing>
+      <outgoing>flow_to_rejected</outgoing>
+      <outgoing>flow_to_sentback</outgoing>
+    </exclusiveGateway>
+
+    <endEvent id="endPublished" name="Published">
+      <incoming>flow_to_published</incoming>
+    </endEvent>
+    <endEvent id="endRejected" name="Rejected">
+      <incoming>flow_to_rejected</incoming>
+    </endEvent>
+    <endEvent id="endSentBack" name="Sent Back For Revision">
+      <incoming>flow_to_sentback</incoming>
+    </endEvent>
+
+    <sequenceFlow id="flow_start_to_review" sourceRef="start" targetRef="reviewTask"/>
+    <sequenceFlow id="flow_review_to_gateway" sourceRef="reviewTask" targetRef="decisionGateway"/>
+
+    <sequenceFlow id="flow_to_published" sourceRef="decisionGateway" targetRef="endPublished">
+      <conditionExpression xsi:type="tFormalExpression" language="http://www.java.com/java">return "APPROVED".equals(decision);</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow_to_rejected" sourceRef="decisionGateway" targetRef="endRejected">
+      <conditionExpression xsi:type="tFormalExpression" language="http://www.java.com/java">return "REJECTED".equals(decision);</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow_to_sentback" sourceRef="decisionGateway" targetRef="endSentBack">
+      <conditionExpression xsi:type="tFormalExpression" language="http://www.java.com/java">return "SENT_BACK".equals(decision);</conditionExpression>
+    </sequenceFlow>
+
+  </process>
+
+  <bpmndi:BPMNDiagram>
+    <bpmndi:BPMNPlane bpmnElement="kb-approval-process">
+      <bpmndi:BPMNShape bpmnElement="start">
+        <dc:Bounds x="20" y="90" width="30" height="30"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="reviewTask">
+        <dc:Bounds x="120" y="70" width="120" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="decisionGateway">
+        <dc:Bounds x="300" y="85" width="40" height="40"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="endPublished">
+        <dc:Bounds x="420" y="20" width="30" height="30"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="endRejected">
+        <dc:Bounds x="420" y="90" width="30" height="30"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape bpmnElement="endSentBack">
+        <dc:Bounds x="420" y="160" width="30" height="30"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge bpmnElement="flow_start_to_review"/>
+      <bpmndi:BPMNEdge bpmnElement="flow_review_to_gateway"/>
+      <bpmndi:BPMNEdge bpmnElement="flow_to_published"/>
+      <bpmndi:BPMNEdge bpmnElement="flow_to_rejected"/>
+      <bpmndi:BPMNEdge bpmnElement="flow_to_sentback"/>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</definitions>
